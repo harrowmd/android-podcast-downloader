@@ -13,6 +13,10 @@ Tap **＋ Add**, then either:
   finds the feed on the page, or
 - **share** a podcast link to Pod Downloader from another app or the browser.
 
+Under each result: its author, category and feed address (e.g. `anchor.fm/s/1044e334c/podcast/rss`). Apple sometimes lists
+one podcast twice under different IDs; the second is marked **⚠ same feed as no. 1** – they are the same
+podcast, so either one is fine. **Touch and hold** a result for its **Feed details**.
+
 Tap a result to see its episodes, then **Subscribe**. The newest episode starts downloading straight away.
 
 You can also download single episodes without subscribing first: tap **⬇** on an episode. The podcast is then
@@ -54,7 +58,53 @@ again) or, when nothing is running, when the last check was and the free space.
 - **Refresh**: check this podcast now.
 - Each episode: date, length, size and its state. The button on the right:
   **⬇** download · **✕** cancel · **🗑** delete · **↻** try again.
-- Tap an episode for its description and **📌 Keep** (pin).
+- Tap an episode for its description, **▶ Play** and **📌 Keep** (pin).
+- **Touch and hold** an episode to play it: if it isn't on the phone yet it downloads first, then plays (keep
+  the screen open until it's ready).
+
+**Playing** opens the episode in your phone's default player for that type of file. The first time, Android asks
+which app to use: pick your player (e.g. **Nextcloud Player**) and tap **Always**. To change it later: Android
+Settings → Apps → (the current player) → Open by default → Clear defaults.
+- **⋮ → Feed details**: see below.
+
+## Feed details
+
+To tell two podcasts with the same name apart, or to find out why a feed misbehaves. Open it with
+**⋮ → Feed details** on a podcast's screen, or by touching and holding a search result.
+
+- **Apple Podcasts directory**: every Apple listing of this feed in your last search – Apple ID, its page,
+  Apple's own episode count (often a little out of date), and the feed address Apple gives.
+- **Reading the feed**: the address asked for, any web page or redirects on the way, the final feed address,
+  the server's reply, time taken, size, and the server's headers (ETag, Last-Modified, cache…), the host and
+  the hosting service (Spotify for Creators, Megaphone, Podbean, Libsyn…).
+- **What the feed says**: title, author, owner and email, web site, language, the program that made it,
+  categories, its Podcast GUID, the address it calls itself, and whether it says it has **moved**.
+- **Episodes**: how many, audio/video, media types, oldest and newest, total and average length, average
+  file size, and which servers the files come from.
+- **Fingerprints**: short codes such as `9855-8BA5`. Two feeds with the same **Feed address** fingerprint are
+  the same feed; the same **Episode list** fingerprint means the same episodes even at different addresses.
+- **Your subscription** (if you have one), and the **top of the feed file** as the server sent it.
+
+**Copy all** copies everything as text, to send or keep. Buttons at the end open the feed and the Apple pages
+in the browser.
+
+## Statistics
+
+**⋮ → Statistics** shows:
+
+- **Overview** – podcasts (automatic / by hand), episodes in their feeds, episodes on the phone (audio and video,
+  size, total listening time), automatic vs hand downloads, pinned, new, waiting and failed.
+- **Storage** – where episodes are saved, free space, space used by podcasts, and a bar per podcast.
+- **Downloads** – today, last 7 and 30 days and all time (number and size), automatic vs by hand, audio vs
+  video, average and fastest speed, largest and average size, failed attempts.
+- **Clean-up and deleting** – what the clean-up and you deleted, and the space freed.
+- **Checking for new episodes** – last and next daily check, checks and new episodes in the last 30 days,
+  podcasts with feed problems.
+- **Podcasts** – for each: episodes, newest episode, how often new ones come out, average length, what is on
+  the phone, downloads, settings and last check.
+- **Latest downloads** – the last 15, with when, size and how long they took.
+
+The download history is recorded from version 0.2 on.
 
 ## Clean-up
 
@@ -75,4 +125,5 @@ Delete those with 🗑 when you are done.
 | "⚠ feed: …" on a podcast | The feed couldn't be read (offline, or the podcast moved). Tap Refresh later. |
 | A pasted address isn't found | Try the podcast's RSS feed address (most podcast web pages have an RSS link). |
 | Deleting asks for permission | The file was made by an earlier install of the app; Android asks you to confirm. |
+| Two podcasts with the same name | Touch and hold each for **Feed details** and compare the fingerprints. |
 | No notifications | Allow notifications for Pod Downloader in Android settings. |

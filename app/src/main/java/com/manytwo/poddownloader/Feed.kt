@@ -49,21 +49,29 @@ object Feed {
         if (!u.startsWith("http")) u = "https://$u"
         podbeanFeed(u)?.let { u = it }
         val (finalUrl, body) = Net.text(u)
-        val head = body.take(2000).lowercase()
-        if ("<rss" in head || "<feed" in head || ("<?xml" in head && "<html" !in head)) return parse(finalUrl, body)
-        // A web page: look for <link rel="alternate" type="application/rss+xml" href="…">.
-        val link = Regex("<link[^>]+>", RegexOption.IGNORE_CASE).findAll(body).map { it.value }
-            .firstOrNull { "rss+xml" in it.lowercase() || "atom+xml" in it.lowercase() }
-            ?.let { Regex("href=[\"']([^\"']+)", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1) }
-            ?.replace("&amp;", "&")
-            ?: throw IOException("that address is a web page without a podcast feed")
-        val abs = finalUrl.toHttpUrl().resolve(link)?.toString() ?: link
+        if (isFeed(body)) return parse(finalUrl, body)
+        val abs = feedLinkIn(finalUrl, body) ?: throw IOException("that address is a web page without a podcast feed")
         val (u2, body2) = Net.text(abs)
         return parse(u2, body2)
     }
 
+    /** True if [body] looks like a feed rather than a web page. */
+    fun isFeed(body: String): Boolean {
+        val head = body.take(2000).lowercase()
+        return "<rss" in head || "<feed" in head || ("<?xml" in head && "<html" !in head)
+    }
+
+    /** A web page's RSS link: <link rel="alternate" type="application/rss+xml" href="…">, made absolute. */
+    fun feedLinkIn(pageUrl: String, body: String): String? {
+        val link = Regex("<link[^>]+>", RegexOption.IGNORE_CASE).findAll(body).map { it.value }
+            .firstOrNull { "rss+xml" in it.lowercase() || "atom+xml" in it.lowercase() }
+            ?.let { Regex("href=[\"']([^\"']+)", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1) }
+            ?.replace("&amp;", "&") ?: return null
+        return runCatching { pageUrl.toHttpUrl().resolve(link)?.toString() }.getOrNull() ?: link
+    }
+
     /** Podbean show pages (https://name.podbean.com/…) have their feed at feed.podbean.com/name/feed.xml. */
-    private fun podbeanFeed(u: String): String? {
+    fun podbeanFeed(u: String): String? {
         val host = runCatching { u.toHttpUrl().host }.getOrNull() ?: return null
         if (!host.endsWith(".podbean.com")) return null
         val name = host.removeSuffix(".podbean.com")
@@ -175,7 +183,11 @@ object Feed {
 
 /** Apple's podcast directory (free, no key): covers nearly every podcast, Podbean ones included. */
 object Directory {
-    class Result(val title: String, val author: String, val feedUrl: String, val image: String, val genre: String, val count: Int, val latest: String)
+    class Result(val title: String, val author: String, val feedUrl: String, val image: String, val genre: String, val count: Int, val latest: String,
+                 val appleId: Long = 0, val page: String = "", val country: String = "", val rating: String = "")
+
+    /** The latest search's results, so Feed details can show every Apple listing of a feed. */
+    @Volatile var last: List<Result> = emptyList()
 
     fun search(term: String): List<Result> {
         val country = Locale.getDefault().country.ifEmpty { "GB" }
@@ -187,8 +199,10 @@ object Directory {
         return (0 until a.length()).map { a.getJSONObject(it) }.filter { it.optString("feedUrl").isNotEmpty() }.map {
             Result(it.optString("collectionName"), it.optString("artistName"), it.optString("feedUrl"),
                 it.optString("artworkUrl600").ifEmpty { it.optString("artworkUrl100") }, it.optString("primaryGenreName"),
-                it.optInt("trackCount"), it.optString("releaseDate").take(10))
-        }
+                it.optInt("trackCount"), it.optString("releaseDate").take(10),
+                it.optLong("collectionId"), it.optString("collectionViewUrl").substringBefore("?"),
+                it.optString("country"), it.optString("contentAdvisoryRating"))
+        }.also { last = it }
     }
 }
 

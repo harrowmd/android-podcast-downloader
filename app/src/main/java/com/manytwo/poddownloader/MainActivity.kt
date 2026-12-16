@@ -125,6 +125,7 @@ class MainActivity : AppCompatActivity() {
         when (id) {
             R.id.m_check -> checkNow()
             R.id.m_downloads -> showDownloads()
+            R.id.m_stats -> startActivity(Intent(this, StatsActivity::class.java))
             R.id.m_player -> openPlayer()
             R.id.m_settings -> showSettings()
             R.id.m_import -> importOpml.launch(arrayOf("*/*"))

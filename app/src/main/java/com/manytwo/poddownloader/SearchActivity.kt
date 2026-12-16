@@ -24,10 +24,16 @@ class SearchActivity : AppCompatActivity() {
     private var results = listOf<Directory.Result>()
     private var job: Job? = null
     private val adapter = RowAdapter(onClick = { r ->
-        val res = results.firstOrNull { it.feedUrl == r.key } ?: return@RowAdapter
+        val res = result(r.key) ?: return@RowAdapter
         Store.showByFeed(res.feedUrl)?.let { ShowActivity.open(this, it.id); return@RowAdapter }
         ShowActivity.preview(this, res.feedUrl, res.title, res.image)
+    }, onLong = { r ->
+        result(r.key)?.let { FeedInfoActivity.open(this, it.feedUrl, Store.showByFeed(it.feedUrl)?.id) }
     })
+
+    /** Rows are keyed by Apple ID: Apple sometimes lists one feed more than once. */
+    private fun key(i: Int, r: Directory.Result) = if (r.appleId > 0) "a${r.appleId}" else "i$i"
+    private fun result(key: String) = results.withIndex().firstOrNull { key(it.index, it.value) == key }?.value
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,7 +58,8 @@ class SearchActivity : AppCompatActivity() {
             setPadding(dp(16), dp(8), dp(16), dp(8)); alpha = 0.8f
             text = "Search by podcast name, host or topic. Podbean podcasts are listed too.\n\n" +
                 "You can also paste the podcast's feed address, or its web page (e.g. name.podbean.com), " +
-                "or share a link to Pod Downloader from another app."
+                "or share a link to Pod Downloader from another app.\n\n" +
+                "Touch and hold a result for its feed details."
         }
         screen.root.addView(info)
         screen.list.adapter = adapter
@@ -108,12 +115,16 @@ class SearchActivity : AppCompatActivity() {
     }
 
     private fun render() {
-        adapter.submitList(results.map { r ->
+        adapter.submitList(results.mapIndexed { i, r ->
             val subscribed = Store.showByFeed(r.feedUrl) != null
-            Row(r.feedUrl, r.title, listOf(r.author, r.genre).filter { it.isNotEmpty() }.joinToString(" · "),
-                if (subscribed) "✓ added" else listOfNotNull(
-                    if (r.count > 0) "${r.count} episodes" else null,
-                    if (r.latest.isNotEmpty()) "latest ${r.latest}" else null).joinToString(" · "),
+            val first = results.indexOfFirst { FeedInfoActivity.norm(it.feedUrl) == FeedInfoActivity.norm(r.feedUrl) }
+            Row(key(i, r), r.title, listOf(r.author, r.genre).filter { it.isNotEmpty() }.joinToString(" · ") +
+                "\n" + r.feedUrl.substringAfter("://"),
+                listOfNotNull(
+                    if (first < i) "⚠ same feed as no. ${first + 1}" else null,
+                    if (subscribed) "✓ added" else null,
+                    if (!subscribed && r.count > 0) "${r.count} episodes" else null,
+                    if (!subscribed && r.latest.isNotEmpty()) "latest ${r.latest}" else null).joinToString(" · "),
                 image = r.image)
         })
     }

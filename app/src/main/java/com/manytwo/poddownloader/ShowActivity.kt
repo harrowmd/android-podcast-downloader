@@ -52,7 +52,11 @@ class ShowActivity : AppCompatActivity() {
     private var pendingDelete: List<Episode> = emptyList()
     private val df = DateFormat.getDateInstance(DateFormat.MEDIUM)
 
-    private val adapter = RowAdapter(onClick = { r -> episode(r.key)?.let(::details) }, onAction = { r -> episode(r.key)?.let(::act) })
+    private val adapter = RowAdapter(onClick = { r -> episode(r.key)?.let(::details) }, onAction = { r -> episode(r.key)?.let(::act) },
+        onLong = { r -> episode(r.key)?.let(::playOrFetch) })
+
+    /** An episode to play as soon as its download finishes (while this screen is open). */
+    private var playWhenReady: String? = null
 
     private val confirmDelete = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         val s = show
@@ -67,6 +71,15 @@ class ShowActivity : AppCompatActivity() {
             ?: intent.getStringExtra("feed")?.let { Store.showByFeed(it) }
         screen = Screen(this, show?.title ?: intent.getStringExtra("title").orEmpty().ifEmpty { "Podcast" }, back = true)
         screen.titleView.textSize = 19f
+        screen.more.isVisible = true
+        screen.more.setOnClickListener { v ->
+            android.widget.PopupMenu(this, v).apply {
+                menu.add("Feed details")
+                setOnMenuItemClickListener {
+                    FeedInfoActivity.open(this@ShowActivity, show?.feedUrl ?: intent.getStringExtra("feed").orEmpty(), show?.id); true
+                }
+            }.show()
+        }
 
         // Picture, author and description; under it the buttons.
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(16), dp(4), dp(16), dp(4)) }
@@ -180,6 +193,36 @@ class ShowActivity : AppCompatActivity() {
         filterBtn.text = if (onlyOnPhone) "On phone (${on.size})" else "All (${eps.size})"
         val list = if (onlyOnPhone) on else eps
         adapter.submitList(list.map { row(it) })
+        playWhenReady?.let { id ->
+            val e = episode(id) ?: return@let
+            when (e.state) {
+                Episode.DONE -> { playWhenReady = null; play(e) }
+                Episode.FAILED, Episode.NONE -> { playWhenReady = null; toast("The download didn't finish, so it can't play") }
+            }
+        }
+    }
+
+    /** Plays a downloaded episode, or downloads it first and then plays it. */
+    private fun playOrFetch(e: Episode) {
+        if (e.onPhone) { play(e); return }
+        if (e.state != Episode.QUEUED && e.state != Episode.DOWNLOADING) {
+            if (e.state == Episode.FAILED) synchronized(Store) { e.state = Episode.NONE }
+            download(e)
+        }
+        playWhenReady = e.id
+        toast("Downloading – it will play when it's ready")
+        render()
+    }
+
+    /** Opens the saved file in the phone's default player for its type (Android asks which, the first time). */
+    private fun play(e: Episode) {
+        val uri = e.uri?.let(Uri::parse) ?: run { toast("The file isn't on the phone"); return }
+        val type = runCatching { contentResolver.getType(uri) }.getOrNull()
+            ?: e.type.ifEmpty { if (e.isVideo) "video/mp4" else "audio/mpeg" }
+        val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try { startActivity(i) } catch (_: android.content.ActivityNotFoundException) {
+            toast("No app on this phone plays $type files")
+        }
     }
 
     private fun row(e: Episode): Row {
@@ -255,7 +298,16 @@ class ShowActivity : AppCompatActivity() {
             setTextIsSelectable(true)
             android.text.util.Linkify.addLinks(this, android.text.util.Linkify.WEB_URLS)
         }
-        val b = AlertDialog.Builder(this).setTitle(e.title).setView(ScrollView(this).apply { addView(tv) })
+        var dlg: AlertDialog? = null
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(MaterialButton(this).apply {
+            text = if (e.onPhone) "▶ Play" else "▶ Download and play"
+            setOnClickListener { dlg?.dismiss(); playOrFetch(e) }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(20), dp(8), dp(20), 0)
+        })
+        box.addView(tv)
+        val b = AlertDialog.Builder(this).setTitle(e.title).setView(ScrollView(this).apply { addView(box) })
             .setNegativeButton("Close", null)
         when (e.state) {
             Episode.DONE -> {
@@ -271,7 +323,7 @@ class ShowActivity : AppCompatActivity() {
         if (e.state != Episode.DONE && e.link.startsWith("http")) b.setNeutralButton("Web page") { _, _ ->
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(e.link))) }
         }
-        b.show()
+        dlg = b.show()
     }
 
     private fun settings() {
@@ -309,7 +361,9 @@ class ShowActivity : AppCompatActivity() {
         val b = AlertDialog.Builder(this).setTitle("Unsubscribe from ${s.title}?")
         fun done(deleteFiles: Boolean) {
             for (e in episodes()) if (e.state == Episode.QUEUED || e.state == Episode.DOWNLOADING) Podcasts.cancel(this, s, e)
-            if (deleteFiles) on.forEach { Storage.delete(this, it) }
+            if (deleteFiles) on.forEach {
+                if (Storage.delete(this, it)) EventLog.add(EventLog.DELETED, s.title, it.title, it.size, auto = it.auto, video = it.isVideo)
+            }
             Store.removeShow(s.id)
             finish()
         }

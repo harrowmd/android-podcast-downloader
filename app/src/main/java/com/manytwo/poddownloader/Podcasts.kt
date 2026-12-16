@@ -100,6 +100,7 @@ object Podcasts {
         Store.init(context)
         val n = Store.shows().sumOf { refresh(context, it) }
         Prefs(context).lastCheck = System.currentTimeMillis()
+        EventLog.add(EventLog.CHECK, n = n)
         kick(context)
         return n
     }
@@ -141,6 +142,7 @@ object Podcasts {
 
     /** Marks an episode as not on the phone (after its file was deleted). */
     fun forget(s: Show, e: Episode) = synchronized(Store) {
+        EventLog.add(EventLog.DELETED, s.title, e.title, e.size, auto = e.auto, video = e.isVideo)
         e.state = Episode.NONE; e.uri = null; e.path = null; e.size = 0; e.pinned = false
         Store.saveEpisodes(s.id)
     }
@@ -152,6 +154,7 @@ object Podcasts {
             var changed = false
             for (e in autos.drop(s.keep.coerceAtLeast(1))) {
                 if (Storage.delete(context, e)) {
+                    EventLog.add(EventLog.CLEANUP, s.title, e.title, e.size, auto = true, video = e.isVideo)
                     e.state = Episode.NONE; e.uri = null; e.path = null; e.size = 0; changed = true
                 }
             }
@@ -232,6 +235,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             // Automatic downloads wait for Wi-Fi if the setting says so.
             if (e.auto && prefs.wifiOnly && metered()) { skipped += e.id; continue }
             synchronized(Store) { e.state = Episode.DOWNLOADING; Store.saveEpisodes(s.id) }
+            val started = System.currentTimeMillis()
             try {
                 val temp = fetch(s, e)
                 val saved = Storage.save(ctx, temp, s.folder, Podcasts.fileName(e), e.isVideo)
@@ -241,12 +245,16 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     Store.saveEpisodes(s.id)
                 }
                 done += "${s.title}: ${e.title}"
+                EventLog.add(EventLog.DOWNLOAD, s.title, e.title, saved.size, System.currentTimeMillis() - started, e.auto, e.isVideo)
             } catch (x: Exception) {
                 synchronized(Store) {
                     when {
                         Podcasts.cancelled.remove(e.id) -> { e.state = Episode.NONE }
                         isStopped -> e.state = Episode.QUEUED       // network lost etc.: carries on later
-                        else -> { e.state = Episode.FAILED; e.error = x.message ?: x.toString() }
+                        else -> {
+                            e.state = Episode.FAILED; e.error = x.message ?: x.toString()
+                            EventLog.add(EventLog.FAILED, s.title, e.title, auto = e.auto, video = e.isVideo)
+                        }
                     }
                     Store.saveEpisodes(s.id)
                 }

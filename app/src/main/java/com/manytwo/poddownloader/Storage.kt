@@ -159,6 +159,8 @@ fun ago(t: Long): String {
         m < 1 -> "just now"
         m < 60 -> "${m} min ago"
         m < 48 * 60 -> "${m / 60} h ago"
-        else -> "${m / 1440} days ago"
+        m < 60L * 1440 -> "${m / 1440} days ago"
+        m < 730L * 1440 -> "${m / (30L * 1440)} months ago"
+        else -> "${m / (365L * 1440)} years ago"
     }
 }

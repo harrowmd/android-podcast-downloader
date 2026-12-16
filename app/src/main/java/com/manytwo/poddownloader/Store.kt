@@ -109,6 +109,7 @@ object Store {
     @Synchronized
     fun init(context: Context) {
         if (::dir.isInitialized) return
+        EventLog.init(context)
         dir = context.filesDir
         File(dir, "episodes").mkdirs()
         runCatching {

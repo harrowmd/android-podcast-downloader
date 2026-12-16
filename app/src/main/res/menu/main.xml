@@ -3,6 +3,7 @@
     <group android:id="@+id/g1">
         <item android:id="@+id/m_check" android:title="Check for new episodes now" />
         <item android:id="@+id/m_downloads" android:title="Downloads…" />
+        <item android:id="@+id/m_stats" android:title="Statistics" />
         <item android:id="@+id/m_player" android:title="Open Nextcloud Player" />
     </group>
     <group android:id="@+id/g2">

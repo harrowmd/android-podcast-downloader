@@ -49,6 +49,15 @@
             android:exported="false" />
 
         <activity
+            android:name=".FeedInfoActivity"
+            android:exported="false"
+            android:label="Feed details" />
+        <activity
+            android:name=".StatsActivity"
+            android:exported="false"
+            android:label="Statistics" />
+
+        <activity
             android:name=".HelpActivity"
             android:exported="false"
             android:label="Help" />
