@@ -1,0 +1,326 @@
+package com.manytwo.poddownloader
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.text.InputType
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
+import coil.load
+import coil.transform.RoundedCornersTransformation
+import com.google.android.material.button.MaterialButton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
+
+/**
+ * One podcast: its episodes and their downloads. Opened for a subscribed show, or as a preview of a
+ * feed found by search (with a Subscribe button).
+ */
+class ShowActivity : AppCompatActivity() {
+    companion object {
+        fun open(a: Activity, id: String) = a.startActivity(Intent(a, ShowActivity::class.java).putExtra("show", id))
+        fun preview(a: Activity, feed: String, title: String, image: String) = a.startActivity(
+            Intent(a, ShowActivity::class.java).putExtra("feed", feed).putExtra("title", title).putExtra("image", image))
+    }
+
+    private lateinit var screen: Screen
+    private lateinit var image: ImageView
+    private lateinit var about: TextView
+    private lateinit var info: TextView
+    private lateinit var mainBtn: MaterialButton
+    private lateinit var filterBtn: MaterialButton
+    private var show: Show? = null
+    /** Preview: the feed as read, before subscribing. */
+    private var feed: FeedResult? = null
+    private var onlyOnPhone = false
+    private var aboutOpen = false
+    private var pendingDelete: List<Episode> = emptyList()
+    private val df = DateFormat.getDateInstance(DateFormat.MEDIUM)
+
+    private val adapter = RowAdapter(onClick = { r -> episode(r.key)?.let(::details) }, onAction = { r -> episode(r.key)?.let(::act) })
+
+    private val confirmDelete = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+        val s = show
+        if (res.resultCode == RESULT_OK && s != null) pendingDelete.forEach { Podcasts.forget(s, it) }
+        pendingDelete = emptyList()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Store.init(this)
+        show = intent.getStringExtra("show")?.let { Store.show(it) }
+            ?: intent.getStringExtra("feed")?.let { Store.showByFeed(it) }
+        screen = Screen(this, show?.title ?: intent.getStringExtra("title").orEmpty().ifEmpty { "Podcast" }, back = true)
+        screen.titleView.textSize = 19f
+
+        // Picture, author and description; under it the buttons.
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(16), dp(4), dp(16), dp(4)) }
+        image = ImageView(this)
+        head.addView(image, LinearLayout.LayoutParams(dp(88), dp(88)).apply { marginEnd = dp(12) })
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        info = TextView(this).apply { textSize = 14f }
+        about = TextView(this).apply {
+            textSize = 13f; alpha = 0.75f; maxLines = 3
+            setOnClickListener { aboutOpen = !aboutOpen; maxLines = if (aboutOpen) 200 else 3 }
+        }
+        texts.addView(info); texts.addView(about)
+        head.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        screen.root.addView(head)
+
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(16), 0, dp(16), dp(4)) }
+        mainBtn = MaterialButton(this).apply { setOnClickListener { if (show == null) subscribe() else settings() } }
+        filterBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            setOnClickListener { onlyOnPhone = !onlyOnPhone; render() }
+        }
+        val refreshBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "↻"; contentDescription = "Refresh"; setOnClickListener { refresh() }
+        }
+        for (b in listOf(mainBtn, filterBtn, refreshBtn)) { b.maxLines = 1; b.setPadding(dp(12), b.paddingTop, dp(12), b.paddingBottom) }
+        buttons.addView(mainBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        buttons.addView(filterBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
+        buttons.addView(refreshBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
+        screen.root.addView(buttons)
+        screen.list.adapter = adapter
+        screen.addList()
+
+        val s = show
+        if (s == null) loadPreview()
+        else if (System.currentTimeMillis() - s.lastChecked > 3 * 3600_000L) refresh()
+        lifecycleScope.launch { Store.changes.collect { render() } }
+        render()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Seen: the 🆕 marks go once the show has been looked at.
+        val s = show ?: return
+        synchronized(Store) {
+            val eps = Store.episodes(s.id)
+            if (eps.any { it.isNew }) { eps.forEach { it.isNew = false }; Store.saveEpisodes(s.id) }
+        }
+    }
+
+    private fun episodes(): List<Episode> {
+        val s = show
+        return if (s != null) synchronized(Store) { Store.episodes(s.id).toList() } else feed?.episodes.orEmpty()
+    }
+
+    private fun episode(id: String) = episodes().firstOrNull { it.id == id }
+
+    private fun loadPreview() {
+        val url = intent.getStringExtra("feed") ?: return
+        info.text = "Reading the feed…"
+        lifecycleScope.launch {
+            val f = try { withContext(Dispatchers.IO) { Feed.fetch(url) } } catch (e: Exception) {
+                info.text = "Couldn't read this podcast: ${e.message}"
+                return@launch
+            }
+            // The address may have led to a feed already subscribed (a web page, a redirect).
+            Store.showByFeed(f.url)?.let { show = it; render(); return@launch }
+            feed = f
+            render()
+        }
+    }
+
+    private fun refresh() {
+        val s = show ?: run { loadPreview(); return }
+        info.text = "Checking for new episodes…"
+        lifecycleScope.launch {
+            val n = withContext(Dispatchers.IO) { Podcasts.refresh(this@ShowActivity, s).also { Podcasts.kick(this@ShowActivity) } }
+            render()
+            if (s.lastError != null) toast("Couldn't read the feed: ${s.lastError}")
+            else toast(if (n == 0) "No new episodes" else "$n new")
+        }
+    }
+
+    private fun render() {
+        val s = show
+        val f = feed
+        val title = s?.title ?: f?.title ?: intent.getStringExtra("title").orEmpty()
+        if (title.isNotEmpty()) screen.titleView.text = title
+        val img = s?.image ?: f?.image ?: intent.getStringExtra("image")
+        if (!img.isNullOrEmpty() && image.tag != img) {
+            image.tag = img
+            image.load(img) { crossfade(true); transformations(RoundedCornersTransformation(dp(10).toFloat())) }
+        }
+        val eps = episodes()
+        val on = eps.filter { it.onPhone }
+        about.text = plain(s?.description ?: f?.description ?: "")
+        about.isVisible = about.text.isNotEmpty()
+        if (s != null) {
+            info.text = listOfNotNull(
+                s.author.ifEmpty { null },
+                if (s.autoDownload) "New episodes download automatically · keeps latest ${s.keep}" else "Download by hand",
+                "${on.size} on phone" + (formatSize(on.sumOf { it.size }).let { if (it.isEmpty()) "" else " · $it" }),
+                s.lastError?.let { "⚠ feed: $it" },
+            ).joinToString("\n")
+            mainBtn.text = "Settings"
+        } else if (f != null) {
+            info.text = listOf(f.author, "${f.episodes.size} episodes").filter { it.isNotEmpty() }.joinToString("\n")
+            mainBtn.text = "Subscribe"
+        } else {
+            mainBtn.text = "Subscribe"
+        }
+        mainBtn.isEnabled = s != null || f != null
+        filterBtn.text = if (onlyOnPhone) "On phone (${on.size})" else "All (${eps.size})"
+        val list = if (onlyOnPhone) on else eps
+        adapter.submitList(list.map { row(it) })
+    }
+
+    private fun row(e: Episode): Row {
+        val meta = listOf(if (e.date > 0) df.format(Date(e.date)) else "", formatDuration(e.duration),
+            formatSize(if (e.onPhone) e.size else e.length)).filter { it.isNotEmpty() }.joinToString(" · ")
+        val (state, action) = when (e.state) {
+            Episode.DOWNLOADING -> {
+                val (d, t) = Podcasts.progress[e.id] ?: (0L to 0L)
+                (if (t > 0) "⬇ ${d * 100 / t}% of ${formatSize(t)}" else "⬇ starting…") to "✕"
+            }
+            Episode.QUEUED -> "waiting to download" + (if (e.auto) " (automatic)" else "") to "✕"
+            Episode.DONE -> ("✓ on phone" + (if (e.pinned) " · 📌 kept" else if (e.auto) " · automatic" else "")) to "🗑"
+            Episode.FAILED -> "⚠ ${e.error}" to "↻"
+            else -> "" to "⬇"
+        }
+        val new = if (e.isNew) "🆕 " else ""
+        return Row(e.id, new + e.title, meta, state, icon = if (e.isVideo) "🎬" else "🎧", action = action)
+    }
+
+    /** The row's button: download, cancel, delete or retry. */
+    private fun act(e: Episode) {
+        when (e.state) {
+            Episode.QUEUED, Episode.DOWNLOADING -> show?.let { Podcasts.cancel(this, it, e) }
+            Episode.DONE -> confirmDelete(e)
+            Episode.FAILED -> show?.let { s -> synchronized(Store) { e.state = Episode.NONE }; Podcasts.download(this, s, e) }
+            else -> download(e)
+        }
+    }
+
+    private fun download(e: Episode) {
+        val s = show ?: subscribeFor(e) ?: return
+        Podcasts.download(this, s, e)
+    }
+
+    /** Downloading from a preview adds the show, without automatic downloads. */
+    private fun subscribeFor(e: Episode): Show? {
+        val f = feed ?: return null
+        val s = Podcasts.subscribe(this, f, autoDownload = false)
+        show = s
+        toast("Added ${s.title} (download by hand: change in Settings)")
+        return s
+    }
+
+    private fun subscribe() {
+        val f = feed ?: return
+        show = Podcasts.subscribe(this, f, autoDownload = true)
+        toast("Subscribed. The newest episode is downloading.")
+        render()
+    }
+
+    private fun confirmDelete(e: Episode) {
+        AlertDialog.Builder(this)
+            .setMessage("Delete “${e.title}” from the phone?")
+            .setPositiveButton("Delete") { _, _ -> delete(listOf(e)) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun delete(list: List<Episode>) {
+        val s = show ?: return
+        val refused = list.filter { !Podcasts.deleteFile(this, s, it) }
+        if (refused.isEmpty()) return
+        // Files this app didn't create (e.g. after reinstalling): Android asks the user.
+        val req = Storage.deleteRequest(this, refused) ?: run { toast("Android didn't allow deleting ${refused.size} files"); return }
+        pendingDelete = refused
+        confirmDelete.launch(IntentSenderRequest.Builder(req.intentSender).build())
+    }
+
+    private fun details(e: Episode) {
+        val tv = TextView(this).apply {
+            setPadding(dp(20), dp(8), dp(20), dp(8)); textSize = 15f
+            text = listOf(row(e).meta, row(e).meta2).filter { it.isNotEmpty() }.joinToString("\n") +
+                (if (e.path != null && e.onPhone) "\n${e.path}" else "") + "\n\n" + plain(e.description)
+            setTextIsSelectable(true)
+            android.text.util.Linkify.addLinks(this, android.text.util.Linkify.WEB_URLS)
+        }
+        val b = AlertDialog.Builder(this).setTitle(e.title).setView(ScrollView(this).apply { addView(tv) })
+            .setNegativeButton("Close", null)
+        when (e.state) {
+            Episode.DONE -> {
+                b.setPositiveButton("Delete") { _, _ -> confirmDelete(e) }
+                b.setNeutralButton(if (e.pinned) "Unpin" else "📌 Keep") { _, _ ->
+                    show?.let { s -> synchronized(Store) { e.pinned = !e.pinned; Store.saveEpisodes(s.id) } }
+                    toast(if (e.pinned) "Kept: the clean-up won't delete it" else "No longer kept")
+                }
+            }
+            Episode.QUEUED, Episode.DOWNLOADING -> b.setPositiveButton("Cancel download") { _, _ -> act(e) }
+            else -> b.setPositiveButton("Download") { _, _ -> act(e) }
+        }
+        if (e.state != Episode.DONE && e.link.startsWith("http")) b.setNeutralButton("Web page") { _, _ ->
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(e.link))) }
+        }
+        b.show()
+    }
+
+    private fun settings() {
+        val s = show ?: return
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val auto = CheckBox(this).apply { text = "Download new episodes automatically"; isChecked = s.autoDownload }
+        box.addView(auto)
+        box.addView(TextView(this).apply { text = "Keep the latest (older automatic downloads are deleted; episodes you downloaded by hand or pinned stay):"; setPadding(0, dp(12), 0, 0) })
+        val keep = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(s.keep.toString()) }
+        box.addView(keep)
+        box.addView(TextView(this).apply {
+            alpha = 0.7f; setPadding(0, dp(12), 0, 0); textSize = 13f
+            text = "Saved in Podcasts/${s.folder}\nFeed: ${s.feedUrl}\nChecked ${ago(s.lastChecked)}"
+            setTextIsSelectable(true)
+        })
+        AlertDialog.Builder(this)
+            .setTitle(s.title)
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                synchronized(Store) {
+                    s.autoDownload = auto.isChecked
+                    keep.text.toString().toIntOrNull()?.takeIf { it > 0 }?.let { s.keep = it }
+                    Store.saveShows()
+                }
+                Podcasts.cleanUp(this)
+                render()
+            }
+            .setNeutralButton("Unsubscribe") { _, _ -> unsubscribe(s) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun unsubscribe(s: Show) {
+        val on = episodes().filter { it.onPhone }
+        val b = AlertDialog.Builder(this).setTitle("Unsubscribe from ${s.title}?")
+        fun done(deleteFiles: Boolean) {
+            for (e in episodes()) if (e.state == Episode.QUEUED || e.state == Episode.DOWNLOADING) Podcasts.cancel(this, s, e)
+            if (deleteFiles) on.forEach { Storage.delete(this, it) }
+            Store.removeShow(s.id)
+            finish()
+        }
+        if (on.isEmpty()) b.setPositiveButton("Unsubscribe") { _, _ -> done(false) }
+        else {
+            b.setMessage("${on.size} episodes (${formatSize(on.sumOf { it.size })}) are on the phone.")
+            b.setPositiveButton("Unsubscribe, delete them") { _, _ -> done(true) }
+            b.setNeutralButton("Unsubscribe, keep them") { _, _ -> done(false) }
+        }
+        b.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
+}

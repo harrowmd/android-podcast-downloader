@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <group android:id="@+id/g1">
+        <item android:id="@+id/m_check" android:title="Check for new episodes now" />
+        <item android:id="@+id/m_downloads" android:title="Downloads…" />
+        <item android:id="@+id/m_player" android:title="Open Nextcloud Player" />
+    </group>
+    <group android:id="@+id/g2">
+        <item android:id="@+id/m_settings" android:title="Settings and storage…" />
+        <item android:id="@+id/m_import" android:title="Import subscriptions (OPML)…" />
+        <item android:id="@+id/m_export" android:title="Export subscriptions (OPML)…" />
+    </group>
+    <group android:id="@+id/g3">
+        <item android:id="@+id/m_help" android:title="Help…" />
+        <item android:id="@+id/m_about" android:title="About…" />
+    </group>
+</menu>
