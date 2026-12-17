@@ -35,7 +35,17 @@ object Net {
 class FeedResult(
     val url: String, val title: String, val author: String, val image: String, val description: String,
     val link: String, val episodes: List<Episode>,
+    /** Posts with no audio or video file (e.g. a newsletter feed whose posts only have a picture). */
+    val noMedia: Int = 0,
 )
+
+/** True if an enclosure is something to listen to or watch, not a picture or web page. */
+fun isMedia(url: String, type: String): Boolean {
+    val t = type.lowercase().substringBefore(';').trim()
+    if (t.startsWith("image/") || t.startsWith("text/") || t == "application/pdf") return false
+    val ext = url.substringBefore('?').substringBefore('#').substringAfterLast('/').substringAfterLast('.', "").lowercase()
+    return ext !in setOf("png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "html", "htm", "pdf", "txt")
+}
 
 object Feed {
     private const val ITUNES = "http://www.itunes.com/dtds/podcast-1.0.dtd"
@@ -85,6 +95,7 @@ object Feed {
         p.setInput(StringReader(xml))
         var title = ""; var author = ""; var image = ""; var desc = ""; var link = ""; var newUrl = ""
         val eps = mutableListOf<Episode>()
+        var noMedia = 0
         var inItem = false
         var inImage = false
         // Item fields
@@ -104,16 +115,23 @@ object Feed {
                         p.name == "image" && !itunes && !inItem -> inImage = true
                         p.name == "image" && itunes && !inItem && image.isEmpty() ->
                             image = p.getAttributeValue(null, "href").orEmpty()
-                        p.name == "enclosure" && inItem -> {
-                            iUrl = p.getAttributeValue(null, "url").orEmpty()
-                            iType = p.getAttributeValue(null, "type").orEmpty()
-                            iLen = p.getAttributeValue(null, "length")?.trim()?.toLongOrNull() ?: 0
+                        // The first audio or video enclosure; pictures (a post's cover image) are not episodes.
+                        p.name == "enclosure" && inItem && iUrl.isEmpty() -> {
+                            val u = p.getAttributeValue(null, "url").orEmpty()
+                            val t = p.getAttributeValue(null, "type").orEmpty()
+                            if (u.isNotEmpty() && isMedia(u, t)) {
+                                iUrl = u; iType = t
+                                iLen = p.getAttributeValue(null, "length")?.trim()?.toLongOrNull() ?: 0
+                            }
                         }
                         // Atom: <link rel="enclosure" href=… type=… length=…>
-                        p.name == "link" && inItem && p.getAttributeValue(null, "rel") == "enclosure" -> {
-                            iUrl = p.getAttributeValue(null, "href").orEmpty()
-                            iType = p.getAttributeValue(null, "type").orEmpty()
-                            iLen = p.getAttributeValue(null, "length")?.toLongOrNull() ?: 0
+                        p.name == "link" && inItem && iUrl.isEmpty() && p.getAttributeValue(null, "rel") == "enclosure" -> {
+                            val u = p.getAttributeValue(null, "href").orEmpty()
+                            val t = p.getAttributeValue(null, "type").orEmpty()
+                            if (u.isNotEmpty() && isMedia(u, t)) {
+                                iUrl = u; iType = t
+                                iLen = p.getAttributeValue(null, "length")?.toLongOrNull() ?: 0
+                            }
                         }
                     }
                 }
@@ -124,6 +142,7 @@ object Feed {
                     if (inItem) when (p.name) {
                         "item", "entry" -> {
                             inItem = false
+                            if (iUrl.isEmpty()) noMedia++
                             if (iUrl.isNotEmpty()) {
                                 val key = iGuid.ifEmpty { iUrl }
                                 eps += Episode(sha(key, 16), iTitle.ifEmpty { "Episode" }, iDate, iUrl, iType, iLen, iDur,
@@ -156,7 +175,7 @@ object Feed {
         }
         if (title.isEmpty() && eps.isEmpty()) throw IOException("that address is not a podcast feed")
         return FeedResult(newUrl.ifEmpty { url }, title.ifEmpty { "Podcast" }, author, image, desc.take(6000), link,
-            eps.distinctBy { it.id }.sortedByDescending { it.date })
+            eps.distinctBy { it.id }.sortedByDescending { it.date }, noMedia)
     }
 
     private val DATE_FORMATS = listOf(

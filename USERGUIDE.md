@@ -125,5 +125,6 @@ Delete those with 🗑 when you are done.
 | "⚠ feed: …" on a podcast | The feed couldn't be read (offline, or the podcast moved). Tap Refresh later. |
 | A pasted address isn't found | Try the podcast's RSS feed address (most podcast web pages have an RSS link). |
 | Deleting asks for permission | The file was made by an earlier install of the app; Android asks you to confirm. |
+| "⚠ feed: its posts have no audio or video files" | The address is a newsletter or blog feed (e.g. a Substack `/feed`), whose posts only have a picture. Unsubscribe, and search for the podcast itself – it usually has its own feed (Spotify, Apple…). |
 | Two podcasts with the same name | Touch and hold each for **Feed details** and compare the fingerprints. |
 | No notifications | Allow notifications for Pod Downloader in Android settings. |

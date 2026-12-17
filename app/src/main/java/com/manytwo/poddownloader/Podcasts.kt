@@ -56,6 +56,11 @@ object Podcasts {
      * Reads a show's feed again: adds new episodes and (if the show downloads automatically) queues them,
      * as automatic downloads that the clean-up may delete later.
      */
+    /** Why a feed has nothing to download, or null if it has episodes. */
+    fun noMediaText(f: FeedResult): String? =
+        if (f.episodes.isEmpty() && f.noMedia > 0) "its ${f.noMedia} posts have no audio or video files (pictures only) – " +
+            "this isn't a podcast feed. Search for the podcast itself." else null
+
     fun refresh(context: Context, s: Show): Int {
         val f = try { Feed.fetch(s.feedUrl) } catch (e: Exception) {
             synchronized(Store) { s.lastError = e.message ?: e.toString(); s.lastChecked = System.currentTimeMillis(); Store.saveShows() }
@@ -72,9 +77,9 @@ object Podcasts {
                     if (!o.onPhone) { o.url = n.url; o.type = n.type; o.length = n.length }
                 } ?: n.also { if (it.date > s.newestSeen) { it.isNew = true; fresh++ } }
             }.toMutableList()
-            // Downloaded episodes that dropped out of the feed stay listed.
+            // Downloaded episodes that dropped out of the feed stay listed (failed ones, e.g. a post's picture, go).
             val ids = merged.map { it.id }.toSet()
-            merged += old.values.filter { it.id !in ids && it.state != Episode.NONE }
+            merged += old.values.filter { it.id !in ids && it.onPhone }
             // Episodes deleted outside the app.
             for (e in merged) if (e.onPhone && !Storage.exists(e)) { e.state = Episode.NONE; e.uri = null; e.path = null }
             if (s.autoDownload) {
@@ -88,7 +93,7 @@ object Podcasts {
             if (f.author.isNotEmpty()) s.author = f.author
             if (f.description.isNotEmpty()) s.description = f.description
             s.lastChecked = System.currentTimeMillis()
-            s.lastError = null
+            s.lastError = noMediaText(f)
             Store.setEpisodes(s.id, merged)
             Store.saveShows()
         }

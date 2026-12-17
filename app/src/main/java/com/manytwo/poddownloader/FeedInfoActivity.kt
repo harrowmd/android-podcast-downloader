@@ -283,8 +283,10 @@ class FeedInfoActivity : AppCompatActivity() {
             if (ch != null) {
                 row("Items in the file", "${ch.items}")
                 row("…with an ID (guid)", "${ch.withGuid}")
-                row("…with a media file", "${ch.withEnclosure}")
+                row("…with a file attached", "${ch.withEnclosure}")
+                if (fd.noMedia > 0) row("…without audio or video", "${fd.noMedia}")
             }
+            Podcasts.noMediaText(fd)?.let { note("⚠ This feed: $it") }
             val audio = eps.count { !it.isVideo }
             row("Audio / video", "$audio / ${eps.size - audio}")
             row("Media types", eps.groupingBy { it.type.ifEmpty { "(none given)" } }.eachCount().entries

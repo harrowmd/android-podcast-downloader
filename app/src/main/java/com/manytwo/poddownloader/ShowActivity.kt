@@ -184,12 +184,13 @@ class ShowActivity : AppCompatActivity() {
             ).joinToString("\n")
             mainBtn.text = "Settings"
         } else if (f != null) {
-            info.text = listOf(f.author, "${f.episodes.size} episodes").filter { it.isNotEmpty() }.joinToString("\n")
+            info.text = listOfNotNull(f.author.ifEmpty { null }, "${f.episodes.size} episodes",
+                Podcasts.noMediaText(f)?.let { "⚠ This feed: $it" }).joinToString("\n")
             mainBtn.text = "Subscribe"
         } else {
             mainBtn.text = "Subscribe"
         }
-        mainBtn.isEnabled = s != null || f != null
+        mainBtn.isEnabled = s != null || (f != null && f.episodes.isNotEmpty())
         filterBtn.text = if (onlyOnPhone) "On phone (${on.size})" else "All (${eps.size})"
         val list = if (onlyOnPhone) on else eps
         adapter.submitList(list.map { row(it) })
