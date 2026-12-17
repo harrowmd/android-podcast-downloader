@@ -219,7 +219,8 @@ class ShowActivity : AppCompatActivity() {
         val uri = e.uri?.let(Uri::parse) ?: run { toast("The file isn't on the phone"); return }
         val type = runCatching { contentResolver.getType(uri) }.getOrNull()
             ?: e.type.ifEmpty { if (e.isVideo) "video/mp4" else "audio/mpeg" }
-        val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         try { startActivity(i) } catch (_: android.content.ActivityNotFoundException) {
             toast("No app on this phone plays $type files")
         }
