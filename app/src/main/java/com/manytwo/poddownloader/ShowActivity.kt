@@ -74,9 +74,12 @@ class ShowActivity : AppCompatActivity() {
         screen.more.isVisible = true
         screen.more.setOnClickListener { v ->
             android.widget.PopupMenu(this, v).apply {
-                menu.add("Feed details")
+                menu.add(0, 1, 0, "Feed details")
+                if (show != null) menu.add(0, 2, 0, "Check for new episodes")
                 setOnMenuItemClickListener {
-                    FeedInfoActivity.open(this@ShowActivity, show?.feedUrl ?: intent.getStringExtra("feed").orEmpty(), show?.id); true
+                    if (it.itemId == 2) refresh()
+                    else FeedInfoActivity.open(this@ShowActivity, show?.feedUrl ?: intent.getStringExtra("feed").orEmpty(), show?.id)
+                    true
                 }
             }.show()
         }

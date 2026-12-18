@@ -42,7 +42,7 @@ class MainActivity : AppCompatActivity() {
         Store.init(this)
         prefs = Prefs(this)
         Podcasts.channels(this)
-        Podcasts.schedule(this)
+        Thread { Podcasts.schedule(applicationContext) }.start()
 
         screen = Screen(this, "Pod Downloader", back = false)
         screen.addButton("＋ Add") { startActivity(Intent(this, SearchActivity::class.java)) }
@@ -191,7 +191,7 @@ class MainActivity : AppCompatActivity() {
             })
         }
         box.addView(group)
-        val daily = CheckBox(this).apply { text = "Check for new episodes every day"; isChecked = prefs.dailyCheck }
+        val daily = CheckBox(this).apply { text = "Check for new episodes at 6:00, 10:00, 15:00 and 20:00"; isChecked = prefs.dailyCheck }
         val wifi = CheckBox(this).apply { text = "Automatic checks and downloads on Wi-Fi only"; isChecked = prefs.wifiOnly }
         box.addView(daily); box.addView(wifi)
         label("Episodes to keep for newly added shows (older automatic downloads are deleted):")
@@ -210,7 +210,7 @@ class MainActivity : AppCompatActivity() {
                 prefs.dailyCheck = daily.isChecked
                 prefs.wifiOnly = wifi.isChecked
                 keep.text.toString().toIntOrNull()?.takeIf { it > 0 }?.let { prefs.keepDefault = it }
-                Podcasts.schedule(this)
+                Thread { Podcasts.schedule(applicationContext, force = true) }.start()
                 render()
             }
             .setNegativeButton("Cancel", null)

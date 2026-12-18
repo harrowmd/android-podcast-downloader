@@ -35,7 +35,7 @@ class StatsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val next = withContext(Dispatchers.IO) {
                 runCatching {
-                    WorkManager.getInstance(this@StatsActivity).getWorkInfosForUniqueWork("check").get()
+                    WorkManager.getInstance(this@StatsActivity).getWorkInfosForUniqueWork(Podcasts.CHECK_WORK).get()
                         .firstOrNull { !it.state.isFinished }?.nextScheduleTimeMillis
                 }.getOrNull()
             }
@@ -181,7 +181,7 @@ class StatsActivity : AppCompatActivity() {
 
         // Checks
         section("Checking for new episodes")
-        row("Daily check", if (prefs.dailyCheck) "on" + if (prefs.wifiOnly) ", Wi-Fi only" else ", any network" else "off")
+        row("Automatic check", if (prefs.dailyCheck) "6, 10, 15, 20 h" + if (prefs.wifiOnly) ", Wi-Fi only" else ", any network" else "off")
         row("Last check", if (prefs.lastCheck > 0) dtf.format(Date(prefs.lastCheck)) + " (${ago(prefs.lastCheck)})" else "never")
         if (prefs.dailyCheck && nextCheck != null && nextCheck > 0 && nextCheck < Long.MAX_VALUE)
             row("Next check (about)", dtf.format(Date(nextCheck)))

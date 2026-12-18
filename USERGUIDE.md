@@ -38,7 +38,8 @@ The date at the front keeps them in order by name.
 
 ## New episodes
 
-Once a day (on Wi-Fi only, unless you change it in Settings) the app checks every podcast and downloads new
+Four times a day – at about 6:00, 10:00, 15:00 and 20:00 (Android may hold a check back a little to save
+battery) – on Wi-Fi only unless you change it in Settings, the app checks every podcast and downloads new
 episodes of podcasts set to download automatically. A notification says what arrived.
 **⋮ → Check for new episodes now** checks straight away (and downloads on any network).
 
@@ -65,6 +66,7 @@ again) or, when nothing is running, when the last check was and the free space.
 **Playing** opens the episode in your phone's default player for that type of file. The first time, Android asks
 which app to use: pick your player (e.g. **Nextcloud Player**) and tap **Always**. To change it later: Android
 Settings → Apps → (the current player) → Open by default → Clear defaults.
+- **⋮ → Check for new episodes**: checks this podcast now (the same as ↻ Refresh).
 - **⋮ → Feed details**: see below.
 
 ## Feed details
@@ -98,7 +100,7 @@ in the browser.
 - **Downloads** – today, last 7 and 30 days and all time (number and size), automatic vs by hand, audio vs
   video, average and fastest speed, largest and average size, failed attempts.
 - **Clean-up and deleting** – what the clean-up and you deleted, and the space freed.
-- **Checking for new episodes** – last and next daily check, checks and new episodes in the last 30 days,
+- **Checking for new episodes** – last and next automatic check, checks and new episodes in the last 30 days,
   podcasts with feed problems.
 - **Podcasts** – for each: episodes, newest episode, how often new ones come out, average length, what is on
   the phone, downloads, settings and last check.

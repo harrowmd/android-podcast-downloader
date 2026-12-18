@@ -187,17 +187,47 @@ object Podcasts {
         WorkManager.getInstance(context).enqueueUniqueWork("downloads-wifi", ExistingWorkPolicy.REPLACE, req)
     }
 
-    /** The daily check, set up (or changed, or stopped) to match the settings. */
-    fun schedule(context: Context) {
+    /** Hours of the day the automatic check runs (about: Android may hold it back a little to save battery). */
+    val CHECK_HOURS = intArrayOf(6, 10, 15, 20)
+    const val CHECK_WORK = "check-times"
+
+    /** The next check time after [now]: the next of [CHECK_HOURS], today or tomorrow. */
+    fun nextCheckTime(now: Long = System.currentTimeMillis()): Long {
+        val c = java.util.Calendar.getInstance().apply { timeInMillis = now; set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0) }
+        for (day in 0..1) for (h in CHECK_HOURS) {
+            val t = (c.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, day); set(java.util.Calendar.HOUR_OF_DAY, h) }.timeInMillis
+            if (t > now + 60_000) return t
+        }
+        return now + 24 * 3600_000L
+    }
+
+    /**
+     * The automatic check, set up (or changed, or stopped) to match the settings. Each check is one job for the
+     * next of [CHECK_HOURS]; the job queues the following one when it runs ([fromCheck]). [force]: the settings
+     * changed, so the waiting job is replaced.
+     */
+    fun schedule(context: Context, force: Boolean = false, fromCheck: Boolean = false) {
         val p = Prefs(context)
         val wm = WorkManager.getInstance(context)
-        if (!p.dailyCheck) { wm.cancelUniqueWork("check"); return }
-        val req = PeriodicWorkRequestBuilder<CheckWorker>(24, TimeUnit.HOURS)
+        wm.cancelUniqueWork("check")   // the once-a-day job of versions up to 0.4
+        if (!p.dailyCheck) { wm.cancelUniqueWork(CHECK_WORK); return }
+        val at = nextCheckTime()
+        val tag = "at:$at"
+        if (!force && !fromCheck) {
+            // Already waiting for the right time, or running (it queues the next itself): leave it.
+            val infos = runCatching { wm.getWorkInfosForUniqueWork(CHECK_WORK).get() }.getOrNull().orEmpty()
+            if (infos.any { it.state == androidx.work.WorkInfo.State.RUNNING ||
+                    (it.state == androidx.work.WorkInfo.State.ENQUEUED && tag in it.tags) }) return
+        }
+        val req = androidx.work.OneTimeWorkRequestBuilder<CheckWorker>()
+            .setInitialDelay((at - System.currentTimeMillis()).coerceAtLeast(0), TimeUnit.MILLISECONDS)
+            .addTag(tag)
             .setConstraints(Constraints.Builder()
                 .setRequiredNetworkType(if (p.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
                 .setRequiresBatteryNotLow(true).build())
             .build()
-        wm.enqueueUniquePeriodicWork("check", ExistingPeriodicWorkPolicy.UPDATE, req)
+        // From the running check: queue after it (replacing would stop the check itself).
+        wm.enqueueUniqueWork(CHECK_WORK, if (fromCheck) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE, req)
     }
 
     fun fileName(e: Episode): String {
@@ -341,7 +371,8 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
 /** The daily check: reads every feed, queues new episodes, then the queue runs. */
 class CheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        withContext(Dispatchers.IO) { Podcasts.refreshAll(applicationContext) }
+        try { withContext(Dispatchers.IO) { Podcasts.refreshAll(applicationContext) } }
+        finally { runCatching { Podcasts.schedule(applicationContext, fromCheck = true) } }
         return Result.success()
     }
 }
