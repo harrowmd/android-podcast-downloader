@@ -85,12 +85,20 @@ or tap an episode and press **Share…**. Then pick what to send and the app to 
 - **Subscription file (OPML)**: a small file that podcast apps can import.
 - **Send the downloaded file**: the audio or video file itself (only for episodes on the phone).
 
+**When someone sends you a link from Pod Downloader** (you have Pod Downloader too):
+
+- Easiest: allow pod.link links to open here, once: **⋮ → Open shared pod.link links here…** → **Open
+  settings** → **Add link** → tick **pod.link** and **www.pod.link**. Then tapping the link (e.g. in WhatsApp)
+  opens Pod Downloader on that podcast, or on that exact episode, ready to subscribe, download or play.
+- Or share the message to Pod Downloader (touch and hold the message → Share → Pod Downloader): it uses the
+  pod.link or RSS address in it.
+- Or copy the **RSS feed** address into **＋ Add**.
+
 Notes: Spotify is in the list only if the podcast is on Spotify too. **Podbean** in that list currently opens a
 "page not found" (Podlink's Podbean link is out of date, Dec 2026): Podbean users can add the podcast with the
 **RSS feed** address that is in the same message. A podcast that Apple Podcasts doesn't list
-still gets a working link (made from its feed address). A few feeds give their episodes no ID; then the link opens
-the podcast, not the episode. The first share of a podcast needs the internet (the app looks up its Apple
-Podcasts ID once).
+gets a working link too (links are made from the feed address). A few feeds give their episodes no ID; then the
+link opens the podcast, not the episode.
 
 ## Feed details
 

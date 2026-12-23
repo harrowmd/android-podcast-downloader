@@ -42,6 +42,17 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- Tapped pod.link links (0.6.2). Not verified (pod.link is not ours), so Android opens them here only
+                 after the user allows it: Settings → Apps → Pod Downloader → Open by default → Add link. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="pod.link" />
+                <data android:host="www.pod.link" />
+            </intent-filter>
         </activity>
 
         <activity

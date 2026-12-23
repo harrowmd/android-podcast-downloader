@@ -10,6 +10,7 @@
         <item android:id="@+id/m_settings" android:title="Settings and storage…" />
         <item android:id="@+id/m_import" android:title="Import subscriptions (OPML)…" />
         <item android:id="@+id/m_export" android:title="Export subscriptions (OPML)…" />
+        <item android:id="@+id/m_links" android:title="Open shared pod.link links here…" />
     </group>
     <group android:id="@+id/g3">
         <item android:id="@+id/m_help" android:title="Help…" />

@@ -73,14 +73,23 @@ class SearchActivity : AppCompatActivity() {
         handleShare(intent)
     }
 
-    /** Shared text: a link opens that podcast; anything else is searched for. */
+    /**
+     * Shared text: a link opens that podcast (a pod.link link or the "RSS feed:" line of a message shared by
+     * Pod Downloader is preferred); anything else is searched for. A tapped pod.link link (VIEW) opens directly.
+     */
     private fun handleShare(i: Intent?) {
+        if (i?.action == Intent.ACTION_VIEW) {
+            val u = i.dataString ?: return
+            input.setText(u); ShowActivity.preview(this, u, "", ""); finish(); return
+        }
         if (i?.action != Intent.ACTION_SEND) return
         val text = i.getStringExtra(Intent.EXTRA_TEXT) ?: return
-        val url = Regex("https?://\\S+").find(text)?.value
+        val url = PodLink.pick(text)
         if (url != null) {
             input.setText(url)
-            ShowActivity.preview(this, url, "", "")
+            // The message's RSS line goes along: used if a pod.link link's Apple ID can't be looked up.
+            startActivity(Intent(this, ShowActivity::class.java).putExtra("feed", url).putExtra("title", "")
+                .putExtra("image", "").putExtra("rss", PodLink.rssLine(text)))
         } else {
             input.setText(text.trim()); go()
         }

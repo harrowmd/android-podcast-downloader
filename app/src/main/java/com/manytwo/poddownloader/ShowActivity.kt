@@ -57,6 +57,8 @@ class ShowActivity : AppCompatActivity() {
 
     /** An episode to play as soon as its download finishes (while this screen is open). */
     private var playWhenReady: String? = null
+    /** From a pod.link episode link: the episode to open once the feed is read (a guid, or "md5:<hex>"). */
+    private var wantEpisode: String? = null
 
     private val confirmDelete = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         val s = show
@@ -141,18 +143,39 @@ class ShowActivity : AppCompatActivity() {
     private fun episode(id: String) = episodes().firstOrNull { it.id == id }
 
     private fun loadPreview() {
-        val url = intent.getStringExtra("feed") ?: return
-        info.text = "Reading the feed…"
+        val url0 = intent.getStringExtra("feed") ?: return
+        info.text = if (PodLink.isPodLink(url0)) "Reading the shared link…" else "Reading the feed…"
         lifecycleScope.launch {
+            var url = url0
+            if (PodLink.isPodLink(url0)) {
+                val t = withContext(Dispatchers.IO) {
+                    runCatching { PodLink.resolve(url0, intent.getStringExtra("rss")) }.onFailure { android.util.Log.w("PodLink", "resolve $url0", it) }.getOrNull() }
+                    ?: run { info.text = "Couldn't read this pod.link link (no internet, or the podcast isn't on Apple Podcasts)."; return@launch }
+                url = t.feedUrl; wantEpisode = t.episode
+                // Already subscribed: show it straight away while the feed is read for the episode.
+                Store.showByFeed(url)?.let { show = it; render() }
+            }
             val f = try { withContext(Dispatchers.IO) { Feed.fetch(url) } } catch (e: Exception) {
                 info.text = "Couldn't read this podcast: ${e.message}"
                 return@launch
             }
             // The address may have led to a feed already subscribed (a web page, a redirect).
-            Store.showByFeed(f.url)?.let { show = it; render(); return@launch }
+            Store.showByFeed(f.url)?.let { show = it; render(); openWanted(f); return@launch }
             feed = f
             render()
+            openWanted(f)
         }
+    }
+
+    /** Opens the episode a pod.link link pointed at (found in the feed just read, by its guid). */
+    private fun openWanted(f: FeedResult) {
+        val key = wantEpisode ?: return
+        wantEpisode = null
+        val hit = f.episodes.firstOrNull { PodLink.matches(it, key) }
+            ?: run { toast("The shared episode isn't in the feed any more – showing the podcast"); return }
+        // A subscribed show has its own stored copy (same id): use that, so download state is right.
+        val e = show?.let { s -> synchronized(Store) { Store.episodes(s.id).firstOrNull { it.id == hit.id } } } ?: hit
+        details(e)
     }
 
     private fun refresh() {
@@ -344,6 +367,7 @@ class ShowActivity : AppCompatActivity() {
 
     /** Finds the Apple ID (once, network) and the episode's feed ID if this episode was stored before 0.6. */
     private fun withLinks(e: Episode?, then: (Show, Episode?, Long) -> Unit) {
+        // Since 0.6.2 links are made from the feed address: no Apple lookup needed (appleId stays 0).
         val s = shareShow() ?: return
         lifecycleScope.launch {
             var ep = e
@@ -352,7 +376,7 @@ class ShowActivity : AppCompatActivity() {
                     Podcasts.refresh(this@ShowActivity, s)
                     ep = Store.episodes(s.id).firstOrNull { it.id == e!!.id } ?: ep
                 }
-                Share.appleId(s)
+                0L
             }
             then(s, ep, id)
         }

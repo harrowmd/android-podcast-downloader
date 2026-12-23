@@ -130,9 +130,38 @@ class MainActivity : AppCompatActivity() {
             R.id.m_settings -> showSettings()
             R.id.m_import -> importOpml.launch(arrayOf("*/*"))
             R.id.m_export -> exportOpml.launch("podcasts.opml")
+            R.id.m_links -> podLinks()
             R.id.m_help -> startActivity(Intent(this, HelpActivity::class.java))
             R.id.m_about -> showAbout()
         }
+    }
+
+    /** Whether tapped pod.link links already open in this app (Android 12+: the user allows it once in Settings). */
+    private fun podLinksOn(): Boolean? {
+        if (Build.VERSION.SDK_INT < 31) return null
+        val st = getSystemService(android.content.pm.verify.domain.DomainVerificationManager::class.java)
+            ?.getDomainVerificationUserState(packageName) ?: return null
+        return st.hostToStateMap["pod.link"] == android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_SELECTED
+    }
+
+    private fun podLinks() {
+        val on = podLinksOn()
+        val msg = when (on) {
+            true -> "Done: pod.link links that people send you (e.g. by WhatsApp) open in Pod Downloader, " +
+                "on the podcast or the exact episode.\n\nTo stop it: Open settings → turn the pod.link links off."
+            null -> "When you tap a pod.link link, Android asks which app to open it with: pick Pod Downloader."
+            false -> "Links people send you (e.g. by WhatsApp) from Pod Downloader's Share are pod.link links. " +
+                "To have them open here, on the podcast or the exact episode:\n\n" +
+                "1. Tap Open settings\n2. Tap “Add link” (or “Supported web addresses”)\n" +
+                "3. Tick pod.link and www.pod.link\n\nOther links are not affected."
+        }
+        val b = AlertDialog.Builder(this).setTitle("pod.link links").setMessage(msg).setNegativeButton("Close", null)
+        if (on != null) b.setPositiveButton("Open settings") { _, _ ->
+            runCatching {
+                startActivity(Intent(android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, android.net.Uri.parse("package:$packageName")))
+            }.onFailure { toast("Open Android Settings → Apps → Pod Downloader → Open by default") }
+        }
+        b.show()
     }
 
     private fun checkNow() {

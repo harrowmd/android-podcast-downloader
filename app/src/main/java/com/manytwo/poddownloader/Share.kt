@@ -19,8 +19,9 @@ import java.util.Locale
  * podcast apps (Spotify, Apple Podcasts, Pocket Casts, Podbean, AntennaPod, …) and opens the podcast or the exact
  * episode in the one they pick; Podlink remembers that choice. Link formats (Podlink help, "Create links for shows
  * and episodes"): https://pod.link/<Apple ID or base64 feed URL>[/episode/<base64 or MD5 of the episode's GUID>].
- * We use the Apple ID when Apple lists the podcast (looked up once and saved), else the feed URL, and URL-safe base64
- * for the GUID (tested 23 Dec 2026: the MD5 form opened only the podcast page, not the episode).
+ * Since 0.6.2 we always use the feed URL form (URL-safe base64, no padding) and base64 of the GUID: no Apple lookup,
+ * works for podcasts Apple doesn't list, and a recipient's Pod Downloader can read it with no network lookup.
+ * Tested 23 Dec 2026: opens the exact episode on pod.link and in Spotify; the MD5 GUID form opened only the podcast.
  */
 object Share {
     private fun b64(s: String) = Base64.encodeToString(s.toByteArray(), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
@@ -46,7 +47,8 @@ object Share {
         return id
     }
 
-    fun showLink(s: Show, appleId: Long) = "https://pod.link/" + if (appleId > 0) "$appleId" else b64(s.feedUrl)
+    @Suppress("UNUSED_PARAMETER")
+    fun showLink(s: Show, appleId: Long) = "https://pod.link/" + b64(s.feedUrl)
 
     /** Null if the feed gives the episode no ID (then only the podcast can be linked). */
     fun episodeLink(s: Show, e: Episode, appleId: Long) =
@@ -100,5 +102,61 @@ object Share {
         val f = File(dir, safeName(s.title).ifEmpty { "podcast" } + ".opml")
         f.writeText(Opml.export(listOf(s)))
         file(context, FileProvider.getUriForFile(context, context.packageName + ".files", f), "text/x-opml", s.title)
+    }
+}
+
+/**
+ * Reads a pod.link link (0.6.2) without opening Podlink's page (it blocks apps): everything is in the address.
+ * https://pod.link/<Apple ID | base64url(feed URL)>[/episode/<base64url(guid) | MD5(guid)>]
+ */
+object PodLink {
+    private val RX = Regex("""^https?://(?:www\.)?pod\.link/([^/?#\s]+)(?:/episode/([^/?#\s]+))?""", RegexOption.IGNORE_CASE)
+
+    /** The feed address, and the episode key (a guid, or "md5:<hex>") if the link is to one episode. */
+    class Target(val feedUrl: String, val episode: String?)
+
+    fun isPodLink(u: String) = RX.containsMatchIn(u.trim())
+
+    private fun unb64(s: String): String? = try {
+        val pad = s + "=".repeat((4 - s.length % 4) % 4)
+        String(Base64.decode(pad, Base64.URL_SAFE or Base64.NO_WRAP), Charsets.UTF_8)
+            .takeIf { t -> t.isNotEmpty() && t.none { it.isISOControl() } && '\uFFFD' !in t }
+    } catch (_: IllegalArgumentException) { null }
+
+    /** Blocking (one Apple lookup for an Apple ID link): call off the main thread. Null if it isn't a usable link. */
+    fun resolve(u: String, rssHint: String? = null): Target? {
+        val m = RX.find(u.trim()) ?: return null
+        val show = m.groupValues[1]
+        val feed = if (show.all { it.isDigit() }) {
+            // An Apple ID (links from 0.6 / 0.6.1): a subscribed show, else Apple's directory, else the message's RSS line.
+            Store.shows().firstOrNull { it.appleId.toString() == show }?.feedUrl ?: runCatching {
+                val url = "https://itunes.apple.com/lookup".toHttpUrl().newBuilder()
+                    .addQueryParameter("id", show).addQueryParameter("entity", "podcast").build().toString()
+                val a = JSONObject(Net.text(url).second).optJSONArray("results")
+                (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) }.map { it.optString("feedUrl") }.firstOrNull { it.isNotEmpty() }
+            }.getOrNull() ?: rssHint
+        } else unb64(show)?.takeIf { it.startsWith("http") }
+        if (feed == null) return null
+        val ep = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { k ->
+            if (Regex("^[0-9a-fA-F]{32}$").matches(k)) "md5:" + k.lowercase() else unb64(k)
+        }
+        return Target(feed, ep)
+    }
+
+    fun matches(e: Episode, key: String) = e.guid.isNotEmpty() &&
+        (if (key.startsWith("md5:")) md5(e.guid) == key.substring(4) else e.guid == key)
+
+    private fun md5(s: String) = java.security.MessageDigest.getInstance("MD5").digest(s.toByteArray())
+        .joinToString("") { "%02x".format(it) }
+
+    /** The "RSS feed:" address in a message shared by Pod Downloader. */
+    fun rssLine(text: String) = Regex("""RSS feed:\s*(https?://\S+)""", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)
+
+    /** The best address in a shared message: a pod.link link, else the "RSS feed:" one, else the first. */
+    fun pick(text: String): String? {
+        val urls = Regex("""https?://[^\s<>"]+""").findAll(text).map { it.value.trimEnd('.', ',', ')', ']', '!', '?') }.toList()
+        return urls.firstOrNull { isPodLink(it) }
+            ?: Regex("""RSS feed:\s*(https?://\S+)""", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)
+            ?: urls.firstOrNull()
     }
 }
