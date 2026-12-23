@@ -76,8 +76,10 @@ class ShowActivity : AppCompatActivity() {
             android.widget.PopupMenu(this, v).apply {
                 menu.add(0, 1, 0, "Feed details")
                 if (show != null) menu.add(0, 2, 0, "Check for new episodes")
+                if (show != null || feed != null) menu.add(0, 3, 0, "Share podcast…")
                 setOnMenuItemClickListener {
                     if (it.itemId == 2) refresh()
+                    else if (it.itemId == 3) sharePodcast()
                     else FeedInfoActivity.open(this@ShowActivity, show?.feedUrl ?: intent.getStringExtra("feed").orEmpty(), show?.id)
                     true
                 }
@@ -311,6 +313,12 @@ class ShowActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             setMargins(dp(20), dp(8), dp(20), 0)
         })
+        box.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Share…"
+            setOnClickListener { dlg?.dismiss(); shareEpisode(e) }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(20), 0, dp(20), 0)
+        })
         box.addView(tv)
         val b = AlertDialog.Builder(this).setTitle(e.title).setView(ScrollView(this).apply { addView(box) })
             .setNegativeButton("Close", null)
@@ -329,6 +337,59 @@ class ShowActivity : AppCompatActivity() {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(e.link))) }
         }
         dlg = b.show()
+    }
+
+    /** The podcast being shown: subscribed, or a preview of a feed (then nothing is saved). */
+    private fun shareShow(): Show? = show ?: feed?.let { f -> Show("", f.url, f.title, f.author, f.image, f.description, f.link) }
+
+    /** Finds the Apple ID (once, network) and the episode's feed ID if this episode was stored before 0.6. */
+    private fun withLinks(e: Episode?, then: (Show, Episode?, Long) -> Unit) {
+        val s = shareShow() ?: return
+        lifecycleScope.launch {
+            var ep = e
+            val id = withContext(Dispatchers.IO) {
+                if (ep != null && ep!!.guid.isEmpty() && show != null) {
+                    Podcasts.refresh(this@ShowActivity, s)
+                    ep = Store.episodes(s.id).firstOrNull { it.id == e!!.id } ?: ep
+                }
+                Share.appleId(s)
+            }
+            then(s, ep, id)
+        }
+    }
+
+    private fun sharePodcast() = withLinks(null) { s, _, apple ->
+        val items = mutableListOf<Pair<String, () -> Unit>>(
+            "Link that opens in their podcast app (recommended)" to { Share.text(this, s.title, Share.podcastText(s, apple)) },
+            "RSS feed address only" to { Share.text(this, s.title, s.feedUrl) },
+        )
+        if (s.link.startsWith("http")) items += "Podcast website" to { Share.text(this, s.title, s.link) }
+        items += "Subscription file (OPML) for podcast apps" to { Share.opml(this, s) }
+        AlertDialog.Builder(this).setTitle("Share ${s.title}")
+            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun shareEpisode(e: Episode) = withLinks(e) { s, ep0, apple ->
+        val ep = ep0 ?: e
+        val items = mutableListOf<Pair<String, () -> Unit>>(
+            (if (ep.guid.isNotEmpty()) "Link that opens this episode in their podcast app (recommended)"
+             else "Link to the podcast in their podcast app (this feed gives episodes no ID)") to
+                { Share.text(this, ep.title, Share.episodeText(s, ep, apple)) },
+            "Episode RSS details (feed, episode ID, audio file)" to { Share.text(this, ep.title, Share.episodeRssText(s, ep)) },
+        )
+        if (ep.link.startsWith("http")) items += "Episode web page" to { Share.text(this, ep.title, ep.link) }
+        if (ep.url.startsWith("http")) items += "Direct audio link" to { Share.text(this, ep.title, ep.url) }
+        if (ep.onPhone) ep.uri?.let { u ->
+            items += "Send the downloaded file (${formatSize(ep.size)})" to {
+                val uri = Uri.parse(u)
+                val type = runCatching { contentResolver.getType(uri) }.getOrNull() ?: ep.type.ifEmpty { "audio/mpeg" }
+                Share.file(this, uri, type, ep.title)
+            }
+        }
+        AlertDialog.Builder(this).setTitle("Share episode")
+            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
+            .setNegativeButton("Cancel", null).show()
     }
 
     private fun settings() {

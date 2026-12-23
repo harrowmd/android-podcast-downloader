@@ -74,6 +74,7 @@ object Podcasts {
                     // Keep the download state; take the feed's current text and address.
                     o.title = n.title; o.date = if (n.date > 0) n.date else o.date; o.description = n.description
                     o.duration = if (n.duration > 0) n.duration else o.duration; o.link = n.link
+                    if (n.guid.isNotEmpty()) o.guid = n.guid
                     if (!o.onPhone) { o.url = n.url; o.type = n.type; o.length = n.length }
                 } ?: n.also { if (it.date > s.newestSeen) { it.isNew = true; fresh++ } }
             }.toMutableList()

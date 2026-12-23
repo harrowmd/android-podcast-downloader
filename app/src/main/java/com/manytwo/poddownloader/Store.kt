@@ -25,6 +25,8 @@ class Show(
     var lastChecked: Long = 0,
     var lastError: String? = null,
     var added: Long = System.currentTimeMillis(),
+    /** Apple Podcasts ID, looked up when the podcast is first shared (0 = not known). */
+    var appleId: Long = 0,
 ) {
     /** The folder name under Podcasts/. */
     val folder get() = safeName(title).ifEmpty { id }
@@ -33,13 +35,15 @@ class Show(
         put("id", id); put("feedUrl", feedUrl); put("title", title); put("author", author); put("image", image)
         put("description", description); put("link", link); put("autoDownload", autoDownload); put("keep", keep)
         put("newestSeen", newestSeen); put("lastChecked", lastChecked); put("lastError", lastError ?: ""); put("added", added)
+        put("appleId", appleId)
     }
 
     companion object {
         fun from(o: JSONObject) = Show(
             o.getString("id"), o.getString("feedUrl"), o.optString("title"), o.optString("author"), o.optString("image"),
             o.optString("description"), o.optString("link"), o.optBoolean("autoDownload", true), o.optInt("keep", 10),
-            o.optLong("newestSeen"), o.optLong("lastChecked"), o.optString("lastError").ifEmpty { null }, o.optLong("added"))
+            o.optLong("newestSeen"), o.optLong("lastChecked"), o.optString("lastError").ifEmpty { null }, o.optLong("added"),
+            o.optLong("appleId"))
     }
 }
 
@@ -67,6 +71,8 @@ class Episode(
     var error: String? = null,
     var queuedAt: Long = 0,
     var downloadedAt: Long = 0,
+    /** The episode's own ID in the feed (<guid> or Atom <id>), as published: used for share links. */
+    var guid: String = "",
 ) {
     val ext get() = extFor(url, type)
     val isVideo get() = type.startsWith("video/") || ext in VIDEO_EXT
@@ -77,6 +83,7 @@ class Episode(
         put("duration", duration); put("description", description); put("link", link); put("state", state)
         put("uri", uri ?: ""); put("path", path ?: ""); put("size", size); put("auto", auto); put("pinned", pinned)
         put("isNew", isNew); put("error", error ?: ""); put("queuedAt", queuedAt); put("downloadedAt", downloadedAt)
+        put("guid", guid)
     }
 
     companion object {
@@ -92,7 +99,7 @@ class Episode(
             o.optLong("length"), o.optInt("duration"), o.optString("description"), o.optString("link"), o.optInt("state"),
             o.optString("uri").ifEmpty { null }, o.optString("path").ifEmpty { null }, o.optLong("size"),
             o.optBoolean("auto"), o.optBoolean("pinned"), o.optBoolean("isNew"), o.optString("error").ifEmpty { null },
-            o.optLong("queuedAt"), o.optLong("downloadedAt"))
+            o.optLong("queuedAt"), o.optLong("downloadedAt"), o.optString("guid"))
     }
 }
 

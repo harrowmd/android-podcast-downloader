@@ -146,7 +146,7 @@ object Feed {
                             if (iUrl.isNotEmpty()) {
                                 val key = iGuid.ifEmpty { iUrl }
                                 eps += Episode(sha(key, 16), iTitle.ifEmpty { "Episode" }, iDate, iUrl, iType, iLen, iDur,
-                                    (iDesc.ifEmpty { iSummary }).take(6000), iLink)
+                                    (iDesc.ifEmpty { iSummary }).take(6000), iLink, guid = iGuid)
                             }
                         }
                         "title" -> if (!itunes) iTitle = t else if (iTitle.isEmpty()) iTitle = t

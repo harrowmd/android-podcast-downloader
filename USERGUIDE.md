@@ -67,7 +67,30 @@ again) or, when nothing is running, when the last check was and the free space.
 which app to use: pick your player (e.g. **Nextcloud Player**) and tap **Always**. To change it later: Android
 Settings → Apps → (the current player) → Open by default → Clear defaults.
 - **⋮ → Check for new episodes**: checks this podcast now (the same as ↻ Refresh).
+- **⋮ → Share podcast…**: see Sharing, below.
 - **⋮ → Feed details**: see below.
+
+## Sharing
+
+Send a podcast or one episode to someone, for example by WhatsApp: **⋮ → Share podcast…** on a podcast's screen,
+or tap an episode and press **Share…**. Then pick what to send and the app to send it with.
+
+- **Link that opens in their podcast app** (recommended). A **pod.link** link: when they tap it, a page lists
+  podcast apps (Spotify, Apple Podcasts, Pocket Casts, Podbean, AntennaPod, Podcast Addict …); they pick theirs
+  and it opens the podcast, or that exact episode. Podlink remembers their choice for next time. The message also
+  has the RSS feed address and the website or episode page.
+- **RSS feed address only** / **Episode RSS details**: the feed address (for "add by URL" in any podcast app);
+  for an episode also its ID in the feed and the audio file's address.
+- **Podcast website**, **Episode web page**, **Direct audio link**: just that address.
+- **Subscription file (OPML)**: a small file that podcast apps can import.
+- **Send the downloaded file**: the audio or video file itself (only for episodes on the phone).
+
+Notes: Spotify is in the list only if the podcast is on Spotify too. **Podbean** in that list currently opens a
+"page not found" (Podlink's Podbean link is out of date, Dec 2026): Podbean users can add the podcast with the
+**RSS feed** address that is in the same message. A podcast that Apple Podcasts doesn't list
+still gets a working link (made from its feed address). A few feeds give their episodes no ID; then the link opens
+the podcast, not the episode. The first share of a podcast needs the internet (the app looks up its Apple
+Podcasts ID once).
 
 ## Feed details
 
