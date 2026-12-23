@@ -358,38 +358,76 @@ class ShowActivity : AppCompatActivity() {
         }
     }
 
-    private fun sharePodcast() = withLinks(null) { s, _, apple ->
-        val items = mutableListOf<Pair<String, () -> Unit>>(
-            "Link that opens in their podcast app (recommended)" to { Share.text(this, s.title, Share.podcastText(s, apple)) },
-            "RSS feed address only" to { Share.text(this, s.title, s.feedUrl) },
-        )
-        if (s.link.startsWith("http")) items += "Podcast website" to { Share.text(this, s.title, s.link) }
-        items += "Subscription file (OPML) for podcast apps" to { Share.opml(this, s) }
-        AlertDialog.Builder(this).setTitle("Share ${s.title}")
-            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
+    /** One choice in a share window: [hint] is the smaller second line; the [main] one is drawn as a filled button. */
+    private class Opt(val icon: String, val label: String, val hint: String, val main: Boolean = false, val go: () -> Unit)
+
+    private fun short(u: String) = u.substringAfter("://").removePrefix("www.").let { if (it.length > 42) it.take(40) + "…" else it }
+
+    /** A share window whose choices look like buttons: the recommended one filled, the others outlined. */
+    private fun choices(title: String, opts: List<Opt>) {
+        var dlg: AlertDialog? = null
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(4), dp(16), dp(4)) }
+        for (o in opts) {
+            val b = if (o.main) MaterialButton(this)
+                    else MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+            val text = android.text.SpannableStringBuilder("${o.icon}  ${o.label}")
+            if (o.hint.isNotEmpty()) {
+                val at = text.length
+                text.append("\n").append(o.hint)
+                text.setSpan(android.text.style.RelativeSizeSpan(0.82f), at, text.length, 0)
+                text.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.NORMAL), at, text.length, 0)
+            }
+            b.text = text
+            b.isAllCaps = false
+            b.gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+            b.textAlignment = android.view.View.TEXT_ALIGNMENT_VIEW_START
+            b.setPadding(dp(16), dp(12), dp(16), dp(12))
+            b.cornerRadius = dp(14)
+            if (!o.main) b.strokeWidth = dp(2)
+            b.setOnClickListener { dlg?.dismiss(); o.go() }
+            box.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { setMargins(0, dp(5), 0, dp(5)) })
+        }
+        dlg = AlertDialog.Builder(this).setTitle(title).setView(ScrollView(this).apply { addView(box) })
             .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun sharePodcast() = withLinks(null) { s, _, apple ->
+        val opts = mutableListOf(
+            Opt("📲", "Link to open in their podcast app", "Recommended · works with Spotify, Apple, Pocket Casts …", main = true) {
+                Share.text(this, s.title, Share.podcastText(s, apple)) },
+            Opt("📡", "RSS feed address only", "For \"add by URL\" in a podcast app") { Share.text(this, s.title, s.feedUrl) },
+        )
+        if (s.link.startsWith("http")) opts += Opt("🌐", "Podcast website", short(s.link)) {
+            Share.text(this, s.title, s.link) }
+        opts += Opt("📄", "Subscription file (OPML)", "A small file podcast apps can import") { Share.opml(this, s) }
+        choices("Share ${s.title}", opts)
     }
 
     private fun shareEpisode(e: Episode) = withLinks(e) { s, ep0, apple ->
         val ep = ep0 ?: e
-        val items = mutableListOf<Pair<String, () -> Unit>>(
-            (if (ep.guid.isNotEmpty()) "Link that opens this episode in their podcast app (recommended)"
-             else "Link to the podcast in their podcast app (this feed gives episodes no ID)") to
-                { Share.text(this, ep.title, Share.episodeText(s, ep, apple)) },
-            "Episode RSS details (feed, episode ID, audio file)" to { Share.text(this, ep.title, Share.episodeRssText(s, ep)) },
+        val opts = mutableListOf(
+            if (ep.guid.isNotEmpty())
+                Opt("📲", "Link to open this episode in their podcast app", "Recommended · works with Spotify, Apple, Pocket Casts …", main = true) {
+                    Share.text(this, ep.title, Share.episodeText(s, ep, apple)) }
+            else
+                Opt("📲", "Link to the podcast in their podcast app", "This feed gives episodes no ID, so the podcast opens", main = true) {
+                    Share.text(this, ep.title, Share.episodeText(s, ep, apple)) },
+            Opt("📡", "Episode RSS details", "Feed address, episode ID and audio file") {
+                Share.text(this, ep.title, Share.episodeRssText(s, ep)) },
         )
-        if (ep.link.startsWith("http")) items += "Episode web page" to { Share.text(this, ep.title, ep.link) }
-        if (ep.url.startsWith("http")) items += "Direct audio link" to { Share.text(this, ep.title, ep.url) }
+        if (ep.link.startsWith("http")) opts += Opt("🌐", "Episode web page", short(ep.link)) {
+            Share.text(this, ep.title, ep.link) }
+        if (ep.url.startsWith("http")) opts += Opt("🔗", "Direct audio link", "Plays in any browser or player") {
+            Share.text(this, ep.title, ep.url) }
         if (ep.onPhone) ep.uri?.let { u ->
-            items += "Send the downloaded file (${formatSize(ep.size)})" to {
+            opts += Opt("📎", "Send the downloaded file", "${formatSize(ep.size)} · by WhatsApp, email, Bluetooth …") {
                 val uri = Uri.parse(u)
                 val type = runCatching { contentResolver.getType(uri) }.getOrNull() ?: ep.type.ifEmpty { "audio/mpeg" }
                 Share.file(this, uri, type, ep.title)
             }
         }
-        AlertDialog.Builder(this).setTitle("Share episode")
-            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
-            .setNegativeButton("Cancel", null).show()
+        choices("Share episode", opts)
     }
 
     private fun settings() {
